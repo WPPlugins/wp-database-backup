@@ -3,16 +3,16 @@ Contributors: Prashant Walke
 Donate link:http://walkeprashant.wordpress.com/wp-database-backup/	
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
-Tags: Database backup,db backup ,backup, WordPress Database Backup, WP db backup,wp database backup,wp backup,wordpress backup, mysql backup,automatically database backup,website backup,website database backup,restore database backup,Store database backup on dropbox,ftp,email notification.
+Tags: Database backup,db backup ,backup, WordPress Database Backup, WP db backup,wp database backup,wp backup,wordpress backup, mysql backup,automatically database backup,website backup,website database backup,restore database backup.
 Requires at least: 3.1+
 Tested up to: 3.9.1
 Stable tag: trunk
 
-WP Database Backup plugin helps you to create Database Backup and Restore Database Backup easily on single click.Manual or automated backups And also store database backup on safe place- dropbox,FTP,Email
+WP Database Backup plugin helps you to create Database Backup and Restore Database Backup easily on single click.Manual or automated backups
 
 == Description ==
 
-WP Database Backup plugin helps you to create Database Backup and Restore Database Backup easily on single click.Manual or Automated Database Backups And also store database backup on safe place- dropbox,FTP,Email
+WP Database Backup plugin helps you to create Database Backup and Restore Database Backup easily on single click.Manual or Automated Database Backups
 
 <b> Features included <b>
 
@@ -30,14 +30,10 @@ WP Database Backup is super easy to install.
 Restore Database Backup
 WP Database Backup plugin helps you to Restore Database Backup easily on single click.
 
-Store database backup on safe plac
-Store database backup on safe place- dropbox,FTP,Email
-
 Few of the Key Features :
 1. Database Backup easily on single click
 2. Autobackup
 3. Restore Database Backup easily on single click
-4. Store database backup on safe place- dropbox,FTP,Email
 
 == Installation ==
 1. Download the plugin file, unzip and place it in your wp-content/plugins/ folder. You can alternatively upload it via the WordPress plugin backend.
@@ -56,18 +52,9 @@ Few of the Key Features :
 = 1.0.0 = 
 *Plugin Created
 
-= 2.0 = 
+= 1.1 = 
 *Restore Database Backup on singe click
 *Change look and feel
-
-= 2.1 = 
-*Store Database Backup FTP,Dropbox,Email
-*Email Notification
-*fixed bug: Warning: Illegal offset type in /wp-admin/includes/template.php
-*Fixed bug: Warning: Illegal string offset 'enable_autobackups
-
-= 2.1.1 = 
-*Fixed bug: Conflict issue with Disqus Comments System, NextGen Gallery etc.
 
 == Frequently Asked Questions ==
 
@@ -96,21 +83,17 @@ Few of the Key Features :
  You don't have permission to write in the wp-content/uploads. 
  Please check if you have the read write permission on the folder.
  
- Q.want more featur?
- If you want more feature then
+ Q.Does WP-Database Backup store database backups in a safer place(Dropbox, FTP, Google Drive and more)?
+ As of now this featue not available in this version. 
+ If you want this feature then
  Drop Mail :walke.prashant28@gmail.com
   
 == Upgrade Notice ==
 
 = 1.0.0 =
 Base version of the plugin. 
-= 2.0 =
+= 1.1 =
 New Feature -Restore Database on Single click
-= 2.1 =
-New Feature-Store Database Backup FTP,Dropbox,Email
-fixed bug- Illegal string offset
-= 2.1.1 = 
-*Fixed bug: Conflict issue with Disqus Comments System, NextGen Gallery etc.
 
 == Official Site ==
 For <a href="walkeprashant.wordpress.com/wp-database-backup/">More Information</a> Or Advanced feature drop mail:walke.prashant28@gmail.com

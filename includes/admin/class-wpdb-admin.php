@@ -346,7 +346,7 @@ class Wpdb_Admin {
 							case 'restorebackup':
 								$index      = (int) $_GET['index'];
 								$options    = get_option( 'wp_db_backup_backups' );
-								$restore_limit = get_option( 'wp_db_restore_limit',);
+								$restore_limit = get_option( 'wp_db_restore_limit');
 								$newoptions = array();
 								$count      = 0;
 								foreach ( $options as $option ) {
@@ -513,8 +513,7 @@ class Wpdb_Admin {
 		
 		$options  = get_option( 'wp_db_backup_backups' );
 		$settings = get_option( 'wp_db_backup_options' ); 
-		$wp_db_log = get_option( 'wp_db_log' );
-		date_default_timezone_set(wp_timezone_string()); ?>
+		$wp_db_log = get_option( 'wp_db_log' ); ?>
 		<div class="bootstrap-wrapper">
 		<?php
 		$wp_db_local_backup_path = get_option( 'wp_db_local_backup_path' );
@@ -665,7 +664,9 @@ class Wpdb_Admin {
 							$str_class = ( 0 === (int) $option['size'] ) ? 'text-danger' : 'wpdb_download';
 							echo '<tr class="' . ( ( 0 === ( $count % 2 ) ) ? esc_attr( $str_class ) . ' alternate' : esc_attr( $str_class ) ) . '">';
 							echo '<td style="text-align: center;">' . esc_attr( $count ) . '</td>';
-							echo '<td><span style="display:none">' . esc_attr( date( 'Y-m-d H:i:s', $option['date'] ) ) . '</span><span title="'.esc_attr( date( 'jS, F Y h:i:s A', $option['date'] ) ) .'">' .$this->wpdbbkp_get_timeago($option['date']).'</span>';
+							$curr_date = new DateTime(date( 'Y-m-d H:i:s', $option['date'] ));
+							$curr_date->setTimezone(new DateTimeZone(wp_timezone_string()));
+							echo '<td><span style="display:none">' . esc_attr( $curr_date->format('Y-m-d H:i:s') ) . '</span><span title="'.esc_attr( $curr_date->format('jS, F Y h:i:s A') ) .'">' .$this->wpdbbkp_get_timeago($option['date']).'</span>';
 							echo '</td>';
 							if($wp_db_log==1){
 								echo '<td class="wpdb_log" align="center">';
@@ -1156,7 +1157,7 @@ class Wpdb_Admin {
 									<div
 										class="col-md-5"> <?php echo esc_attr( $upload_dir['basedir'] . '/db-backup' ); ?></div>
 									<div
-										class="col-md-1"><?php echo esc_attr( substr( sprintf( '%o', fileperms( esc_attr( $upload_dir['basedir'] ) . '/db-backup' ) ), -4 ) ); ?></div>
+										class="col-md-1"><?php echo esc_attr( substr( sprintf( '%o', @fileperms( esc_attr( $upload_dir['basedir'] ) . '/db-backup' ) ), -4 ) ); ?></div>
 									<div
 										class="col-md-2"><?php echo ( ! is_writable( $upload_dir['basedir'] . '/db-backup' ) ) ? '<p class="text-danger"><span class="glyphicon glyphicon-remove" aria-hidden="true"></span> Not writable </p>' : '<p class="text-success"><span class="glyphicon glyphicon-ok" aria-hidden="true"></span> writable</p>'; ?></div>
 								</div>
@@ -1657,7 +1658,27 @@ class Wpdb_Admin {
 		$output              = '';
 		foreach ( $tables as $table ) {
 			if ( empty( $wp_db_exclude_table ) || ( ! ( in_array( $table, $wp_db_exclude_table, true ) ) ) ) {
-				$result       = $wpdb->get_results( "SELECT * FROM {$table}", ARRAY_A  ); // phpcs:ignore
+
+				$check_count      = $wpdb->get_results( "SELECT count(*) as t_count FROM {$table}", ARRAY_A  ); // phpcs:ignore
+				$sub_limit =500;
+				if(isset($check_count['t_count']) && $check_count['t_count']>$sub_limit){
+					$result =array();
+					$t_sub_queries= ceil($check_count['t_count']/$sub_limit);
+					for($sub_i=0;$sub_i<$t_sub_queries;$sub_i++)
+					{
+						$sub_offset = $sub_i*$sub_limit;
+						$sub_result = $wpdb->get_results( "SELECT * FROM {$table} LIMIT {$sub_limit} OFFSET {$sub_offset}", ARRAY_A  ); 
+						if($sub_result){
+							$result = array_merge($result,$sub_result);
+						}
+						sleep(1);
+					}
+				}
+				else{
+					$result       = $wpdb->get_results( "SELECT * FROM {$table}", ARRAY_A  ); // phpcs:ignore
+				}
+				
+
 				$row2         = $wpdb->get_row( 'SHOW CREATE TABLE ' . $table, ARRAY_N ); // phpcs:ignore
 				$output      .= "\n\n" . $row2[1] . ";\n\n";
 				$result_count = count( $result );
@@ -1678,6 +1699,7 @@ class Wpdb_Admin {
 				}
 				$output .= "\n";
 			}
+			sleep(1);
 		}
 		$wpdb->flush();
 		/* BEGIN : Prevent saving backup plugin settings in the database dump */
@@ -2804,6 +2826,12 @@ class Wpdb_Admin {
 				}
 			}
 		}
+	// function wp_db_process_timezone(){
+	// 	$timezone = wp_timezone_string();
+	// 	$timezone_fix=array(
+	// 		'UTC-12'=>
+	// 	)
+	// }
 
 	}
 

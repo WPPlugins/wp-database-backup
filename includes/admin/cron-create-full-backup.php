@@ -5,9 +5,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**********************************
  * Cron schedule for full backup
  **********************************/
-add_action( 'init','wp_db_fullbackup_scheduler_activation');
+add_action( 'init','wpdbbkp_fullbackup_scheduler_activation');
 
- function wp_db_fullbackup_scheduler_activation() {
+ function wpdbbkp_fullbackup_scheduler_activation() {
 	$options = get_option( 'wp_db_backup_options' );
 	if ( ! wp_next_scheduled( 'wpdbkup_event_fullbackup' )) {
 		if(  true === isset( $options['enable_autobackups'] ) ){
@@ -42,7 +42,7 @@ add_action( 'wpdbkup_event_fullbackup', 'wpdbbkp_cron_backup' );
 
 add_action( 'wpdbbkp_backup_files_cron', 'wpdbbkp_backup_files_cron_with_resume' );
 
-function wp_db_fullbackup_add_cron_schedules($schedules){
+function wpdbbkp_fullbackup_add_cron_schedules($schedules){
     if(!isset($schedules["ten_minutes"])){
         $schedules["ten_minutes"] = array(
             'interval' => 10*60,
@@ -56,7 +56,7 @@ function wp_db_fullbackup_add_cron_schedules($schedules){
     return $schedules;
 }
 
-add_filter('cron_schedules','wp_db_fullbackup_add_cron_schedules');
+add_filter('cron_schedules','wpdbbkp_fullbackup_add_cron_schedules');
 
 if ( ! wp_next_scheduled( 'wpdbbkp_backup_files_cron' ) ) {
     if ( wpdbbkp_should_bg_cron_run() ) {
@@ -286,17 +286,9 @@ if(!function_exists('wpdbbkp_wp_cron_config_path')){
 	        wp_mkdir_p($path_info['basedir'] . '/' . WPDB_BACKUPS_DIR . '/log');
 			wpdbbkp_write_file_contents($path_info['basedir'] . '/' . WPDB_BACKUPS_DIR . '/index.php','');
 			wpdbbkp_write_file_contents($path_info['basedir'] . '/' . WPDB_BACKUPS_DIR . '/log/index.php','');
-	        //added htaccess file 08-05-2015 for prevent directory listing
-	        //Fixed Vulnerability 22-06-2016 for prevent direct download
-	        $htaccess_content = "# Disable public access to this folder
-<IfModule mod_authz_core.c>
-    Require all denied
-</IfModule>
-
-<IfModule !mod_authz_core.c>
-    Deny from all
-</IfModule>";
-			wpdbbkp_write_file_contents($path_info['basedir']  . '/' . WPDB_BACKUPS_DIR . '/.htaccess',$htaccess_content);
+	        // Deny direct access in this same folder. 08-05-2015, 22-06-2016.
+			wpdbbkp_deny_public_backup_access($path_info['basedir'] . '/' . WPDB_BACKUPS_DIR);
+			wpdbbkp_deny_public_backup_access($path_info['basedir'] . '/' . WPDB_BACKUPS_DIR . '/log');
 
 	        $siteName = preg_replace('/[^\p{L}\p{M}]+/u', '_', get_bloginfo('name')); //added in v2.1 for Backup zip labeled with the site name(Help when backing up multiple sites).
 	        $FileName = $siteName . '_' . gmdate("Y_m_d") . '_' . Time() .'_'. substr(md5(wp_rand(100,9999999)), 0, 9).'_wpall';
@@ -504,8 +496,9 @@ if(!function_exists('wpdbbkp_cron_create_mysql_backup')){
  ************************/
 if(!function_exists('wpdbbkp_write_log')){
 	function wpdbbkp_write_log($logFile, $logMessage) {
-	    // Actually write the log file
-	    if (wpdbbkp_is_writable($logFile) || !wpdbbkp_file_exists($logFile)) {
+	    // Actually write the log file	$logDir = dirname( $logFile );
+		$logDir = dirname($logFile);		
+	    if (wpdbbkp_is_writable($logDir) || !wpdbbkp_file_exists($logFile)) {
 			wpdbbkp_write_file_contents( $logFile, $logMessage, true );
 	        return true;
 	    }
@@ -615,13 +608,13 @@ if(!function_exists('wpdbbkp_cron_files_backup')){
 				$path_info = wp_upload_dir();
 				$total_chunk_cnt = intval($args['total_chunk_cnt']);
 	            $zip = new ZipArchive;
-	            $zip->open($path_info['basedir'] . '/db-backup/' . $WPDBFileName, ZipArchive::CREATE);
+	            $zip->open($path_info['basedir'] . '/db-backup/' . $WPDBFileName,  ZipArchive::CREATE);
 	            if (get_option('wp_db_backup_backup_type') == 'File' || get_option('wp_db_backup_backup_type') == 'complete') {
 	                $wp_all_backup_exclude_dir = get_option('wp_db_backup_exclude_dir');
 	                if (empty($wp_all_backup_exclude_dir)) {
 	                    $excludes = WPDB_BACKUPS_DIR;
 	                } else {
-	                    $excludes = WPDB_BACKUPS_DIR . '|' . $wp_all_backup_exclude_dir;
+	                    $excludes = WPDB_BACKUPS_DIR . '|' . $wp_all_backup_exclude_dir.'|.opcache|backwpup';
 	                }
 	            	
 	                $file_object = array();
@@ -657,6 +650,7 @@ if(!function_exists('wpdbbkp_cron_files_backup')){
 
 		            if(!empty($file_object)){
 			            if(is_array($file_object)){
+							
 				            foreach ($file_object as $file) {
 					            if(!empty($file->getPathname())){
 					                    // Skip dot files,
@@ -670,17 +664,19 @@ if(!function_exists('wpdbbkp_cron_files_backup')){
 				                    }
 
 				                    // Excludes
-				                    if ($excludes && preg_match('(' . $excludes . ')', str_ireplace(trailingslashit($wpdbbkp_admin_class_obj->get_root()), '', conform_dir($file->getPathname())))){
+				                    if ($excludes && preg_match('(' . $excludes . ')', str_ireplace(trailingslashit($wpdbbkp_admin_class_obj->get_root()), '', wpdbbkp_conform_dir($file->getPathname())))){
 				                        continue;
 				                    }
 
 				                    if ($file->isDir()){
-				                        $zip->addEmptyDir(trailingslashit(str_ireplace(trailingslashit($wpdbbkp_admin_class_obj->get_root()), '', conform_dir($file->getPathname()))));
+				                        $zip->addEmptyDir(trailingslashit(str_ireplace(trailingslashit($wpdbbkp_admin_class_obj->get_root()), '', wpdbbkp_conform_dir($file->getPathname()))));
 				                    }
-				                    elseif ($file->isFile()) {
-				                        $zip->addFile($file->getPathname(), str_ireplace(trailingslashit($wpdbbkp_admin_class_obj->get_root()), '', conform_dir($file->getPathname())));
-				                        $logMessage .= "\n Added File: " . $file->getPathname();
-				                    }
+				                   elseif ($file->isFile()) {
+										$relative_path = str_ireplace(trailingslashit($wpdbbkp_admin_class_obj->get_root()), '', wpdbbkp_conform_dir($file->getPathname()));
+										$zip->addFile($file->getPathname(), $relative_path);
+			
+										$logMessage .= "\n Added File: " . $file->getPathname();
+									}
 
 				                }
 			                }
@@ -732,7 +728,6 @@ if(!function_exists('wpdbbkp_cron_execute_file_backup_else')){
 		            $excludes = WPDB_BACKUPS_DIR . '|' . $wp_all_backup_exclude_dir;
 		        }
 		        $logMessage.="\n Exclude Folders and Files : $excludes";
-
 		        // Set the dir to archive
 		        if (get_option('wp_db_backup_backup_type') == 'Database') {
 		            $filename = $FileName . '.sql';
@@ -750,10 +745,42 @@ if(!function_exists('wpdbbkp_cron_execute_file_backup_else')){
 		            }
 		        } else {
 		            $v_dir = $wpdbbkp_admin_class_obj->wp_db_backup_wp_config_path();
-		            $v_remove = $v_dir;
-		            // Create the archive
-					update_option('wpdbbkp_backupcron_current','Backing up files', false);
-		            $v_list = $archive->create($v_dir, PCLZIP_OPT_REMOVE_PATH, $v_remove);
+		            $db_file = $path_info['basedir'] . '/db-backup/' . $FileName . '.sql';
+		            
+					$included_files = [];
+					update_option('wpdbbkp_backupcron_current','Backing up files (It will take some time)', false);
+					$v_list = $archive->create($db_file,PCLZIP_OPT_REMOVE_PATH, $v_dir);
+					$directory = new RecursiveDirectoryIterator($v_dir, RecursiveDirectoryIterator::SKIP_DOTS);
+					$iterator = new RecursiveIteratorIterator($directory);
+					$exclude_patterns = explode('|', $excludes);
+					$counter = 0;
+					foreach ($iterator as $file) {
+						$filePath = $file->getPathname();
+						$relativePath = str_replace($v_dir . DIRECTORY_SEPARATOR, '', $filePath);
+
+						$exclude = false;
+						
+						foreach ($exclude_patterns as $pattern) {
+							if (strpos($relativePath, $pattern) !== false) {
+								$exclude = true;
+								break;
+							}
+						}
+
+						if (!$exclude) {
+
+
+							$included_files[] = $filePath;
+							$archive->add($filePath,PCLZIP_OPT_REMOVE_PATH, $v_dir);
+						    $counter++;
+							if ($counter % 1000 == 0) {
+								// Sleep for a short duration to avoid memory issues
+								update_option('wpdbbkp_backupcron_current','Backed up files ('.$counter.')', false);
+								sleep(1);
+							}
+						}
+					}
+					
 		            if ($v_list == 0) {
 						if (defined('WP_DEBUG') && WP_DEBUG) {
 		               	 error_log("Error : " . $archive->errorInfo(true)); //phpcs:ignore -- error will be logged only in debug mode
@@ -769,8 +796,8 @@ if(!function_exists('wpdbbkp_cron_execute_file_backup_else')){
 	}
 }
 
-if(!function_exists('conform_dir')){
-	function conform_dir($dir, $recursive = false) {
+if(!function_exists('wpdbbkp_conform_dir')){
+	function wpdbbkp_conform_dir($dir, $recursive = false) {
 	    // Assume empty dir is root
 	    if (!$dir)
 	        $dir = '/';
@@ -784,8 +811,8 @@ if(!function_exists('conform_dir')){
 	        $dir = untrailingslashit($dir);
 
 	    // Carry on until completely normalized
-	    if (!$recursive && conform_dir($dir, true) != $dir)
-	        return conform_dir($dir);
+	    if (!$recursive && wpdbbkp_conform_dir($dir, true) != $dir)
+	        return wpdbbkp_conform_dir($dir);
 
 	    return (string) $dir;
 	}
@@ -850,7 +877,11 @@ if(!function_exists('wpdbbkp_cron_backup_event_process')){
 
 			$options = get_option('wp_db_backup_backups');
 
-	        $Destination.="Local, ";
+	        // Start with Local destination (if not removed)
+			$wp_db_remove_local_backup = get_option( 'wp_db_remove_local_backup' );
+			$Destination = ( 1 === (int) $wp_db_remove_local_backup ) ? '' : 'Local, ';
+			// Note: Hook handlers will add their destinations, so we don't pre-add them here
+			// to avoid duplicates. The destination will be updated after hooks run.
 			$path_info = wp_upload_dir();
 			$filesize = @filesize($path_info['basedir'] . '/' . WPDB_BACKUPS_DIR . '/' . $details['filename']);
 	        $options[] = array(
@@ -873,11 +904,21 @@ if(!function_exists('wpdbbkp_cron_backup_event_process')){
 			WPDBBackupGoogle::wp_db_backup_completed($args2);
 			WPDBBackupDropbox::wp_db_backup_completed($args2);
 			WPDatabaseBackupS3::wp_db_backup_completed($args2);
+			WPDatabaseBackupGenericS3::wp_db_backup_completed($args2);
 			WPDBBackupSFTP::wp_db_backup_completed($args2);
 			WPDatabaseBackupBB::wp_db_backup_completed($args2);
 			WPDatabaseBackupCD::wp_db_backup_completed($args2);
 			wpdbbkp_fullbackup_log($args2);
 			wpdbbkp_backup_completed_notification($args2);
+
+			// Remove local file only after remote destinations have finished.
+			if ( 1 === (int) get_option( 'wp_db_remove_local_backup' ) ) {
+				$wpdbbkp_dest = isset( $args2[4] ) ? (string) $args2[4] : '';
+				if ( preg_match( '/FTP|SFTP|S3|Dropbox|Google|Email|Backblaze|GenericS3|CloudDrive|Local Path/i', $wpdbbkp_dest )
+					&& ! empty( $args2[1] ) && file_exists( $args2[1] ) ) {
+					wp_delete_file( $args2[1] );
+				}
+			}
 			update_option('wpdbbkp_dashboard_notify','create', false);
 			update_option('wpdbbkp_export_notify','create', false);
 			update_option('wpdbbkp_backupcron_status','inactive', false);
@@ -900,11 +941,11 @@ function wpdbbkp_backup_completed_notification($args){
 				$filesize                =  esc_html($args[3]);
 				$site_url               = site_url();
 				$log_message_attachment = '';
-				$message                = '';
+				$wpdbbkp_message = '';
 
 				require_once( WPDB_PATH.'includes/admin/Destination/Email/template-email-notification-bg.php' );
 				$headers                = array( 'Content-Type: text/html; charset=UTF-8' );
-				wp_mail( $to, $subject, $message, $headers );
+				wp_mail( $to, $subject, $wpdbbkp_message, $headers );
 			}
 }
 

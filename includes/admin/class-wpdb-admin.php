@@ -19,6 +19,8 @@ class Wpdb_Admin {
 	public $mysqldump_command_path;
 	public $root;
 	public $files;
+	public $mysqldump_method;
+	public $mysqldump_verified;
 
 	/**
 	 * Construct.
@@ -30,7 +32,8 @@ class Wpdb_Admin {
 		add_filter( 'cron_schedules', array( $this, 'wp_db_backup_cron_schedules' ) );
 		add_action( 'wpdbbkp_db_backup_event', array( $this, 'wp_db_backup_event_process' ) );
 		add_action( 'init', array( $this, 'wp_db_backup_scheduler_activation' ) );
-		add_action( 'wp_db_backup_completed', array( $this, 'wp_db_backup_completed_local' ), 12 );
+		// Run last so destinations (FTP/S3/etc.) finish — and verify — before local file is removed.
+		add_action( 'wpdbbkp_db_backup_completed', array( $this, 'wp_db_backup_completed_local' ), 999 );
 		add_action('admin_enqueue_scripts', array( $this, 'wpdbbkp_admin_style'));
 		add_action('admin_enqueue_scripts', array( $this, 'wpdbbkp_admin_newsletter_script'));
 		add_action('wp_ajax_wpdbbkp_send_query_message', array( $this, 'wpdbbkp_send_query_message'));
@@ -38,6 +41,7 @@ class Wpdb_Admin {
 		add_action( 'admin_notices', array($this, 'check_ziparchive_avalable_admin_notice' ));
 		add_action( 'admin_notices', array($this, 'wpdbbkp_cloudbackup_notice' ) );
 		add_action( 'wp_ajax_wpdbbkp_cloudbackup_dismiss_notice', array($this, 'wpdbbkp_cloudbackup_dismiss_notice' ) );
+		add_action( 'wp_ajax_wpdbbkp_bfcm_dismiss_banner', array( $this, 'wpdbbkp_bfcm_dismiss_banner' ) );
 		add_action( 'admin_init', array($this, 'admin_backup_file_download' ));
 		
 	}
@@ -140,10 +144,19 @@ class Wpdb_Admin {
 	 */
 	public function wp_db_backup_completed_local( &$args ) {
 		$wp_db_remove_local_backup = get_option( 'wp_db_remove_local_backup' );
-		if ( 1 === $wp_db_remove_local_backup ) {
-			if ( file_exists( $args[1] ) ) {
-				wp_delete_file( $args[1] );// File path.
-			}
+		if ( 1 !== (int) $wp_db_remove_local_backup ) {
+			return;
+		}
+
+		// Never delete the local file unless at least one remote destination succeeded.
+		$destination = isset( $args[4] ) ? (string) $args[4] : '';
+		$has_remote  = (bool) preg_match( '/FTP|SFTP|S3|Dropbox|Google|Email|Backblaze|GenericS3|CloudDrive|Local Path/i', $destination );
+		if ( ! $has_remote ) {
+			return;
+		}
+
+		if ( ! empty( $args[1] ) && file_exists( $args[1] ) ) {
+			wp_delete_file( $args[1] );
 		}
 	}
 
@@ -156,7 +169,7 @@ class Wpdb_Admin {
 			delete_option('wpdbbkp_activation_redirect');
 			if(!isset($_GET['activate-multi']))
 			{
-				wp_redirect("admin.php?page=wp-database-backup");
+				wp_safe_redirect("admin.php?page=wp-database-backup");
 			}
 		}
 
@@ -181,7 +194,7 @@ class Wpdb_Admin {
 
 					if ( isset( $_POST['wpsetting'] ) ) {
 						if ( isset( $_POST['wp_local_db_backup_count'] ) ) {
-							update_option( 'wp_local_db_backup_count', wp_db_filter_data( sanitize_text_field( wp_unslash( $_POST['wp_local_db_backup_count'] ) ) ) , false);
+							update_option( 'wp_local_db_backup_count', wpdbbkp_filter_data( sanitize_text_field( wp_unslash( $_POST['wp_local_db_backup_count'] ) ) ) , false);
 						}
 
 						if ( isset( $_POST['wp_db_log'] ) ) {
@@ -211,7 +224,8 @@ class Wpdb_Admin {
 						}
 
 						if ( isset( $_POST['wp_db_exclude_table'] ) ) {
-							update_option( 'wp_db_exclude_table', $this->recursive_sanitize_text_field( wp_unslash( $_POST['wp_db_exclude_table'] ) ) , false); // phpcs:ignore
+							$exclude_tables = $this->recursive_sanitize_text_field( wp_unslash( $_POST['wp_db_exclude_table'] ) ); // phpcs:ignore
+							update_option( 'wp_db_exclude_table', $this->filter_valid_exclude_tables( $exclude_tables ), false );
 						} else {
 							update_option( 'wp_db_exclude_table', '', false );
 						}
@@ -220,11 +234,11 @@ class Wpdb_Admin {
 					}
 
 					if ( true === isset( $_POST['wp_db_local_backup_path'] ) ) {
-						update_option( 'wp_db_local_backup_path', wp_db_filter_data( sanitize_text_field( wp_unslash( $_POST['wp_db_local_backup_path'] ) ) ) );
+						update_option( 'wp_db_local_backup_path', wpdbbkp_filter_data( sanitize_text_field( wp_unslash( $_POST['wp_db_local_backup_path'] ) ) ) );
 					}
 
 					if ( isset( $_POST['wp_db_backup_email_id'] ) ) {
-						update_option( 'wp_db_backup_email_id', wp_db_filter_data( sanitize_email( wp_unslash( $_POST['wp_db_backup_email_id'] ) ) ) , false);
+						update_option( 'wp_db_backup_email_id', wpdbbkp_filter_data( sanitize_email( wp_unslash( $_POST['wp_db_backup_email_id'] ) ) ) , false);
 					}
 
 					if ( isset( $_POST['wp_db_backup_email_attachment'] ) ) {
@@ -288,17 +302,17 @@ class Wpdb_Admin {
 						}
 					
 						if ( isset( $_POST['anonymization_type'] ) ) {
-						  update_option( 'bkpforwp_anonymization_type', wp_db_filter_data( sanitize_text_field( wp_unslash( $_POST['anonymization_type'] ) ) ) );
+						  update_option( 'bkpforwp_anonymization_type', wpdbbkp_filter_data( sanitize_text_field( wp_unslash( $_POST['anonymization_type'] ) ) ) );
 						  
 						}
 					
 						if ( isset( $_POST['anonymization_pass'] )) {
-						  update_option( 'bkpforwp_anonymization_pass', wp_db_filter_data( sanitize_text_field( wp_unslash($_POST['anonymization_pass'] ) ) ) );
+						  update_option( 'bkpforwp_anonymization_pass', wpdbbkp_filter_data( sanitize_text_field( wp_unslash($_POST['anonymization_pass'] ) ) ) );
 						  
 						}
 					
 						if ( isset( $_POST['backup_encryption_pass'] )) {
-						  update_option( 'bkpforwp_backup_encryption_pass', wp_db_filter_data( sanitize_text_field( wp_unslash($_POST['backup_encryption_pass'] ) ) ) );
+						  update_option( 'bkpforwp_backup_encryption_pass', wpdbbkp_filter_data( sanitize_text_field( wp_unslash($_POST['backup_encryption_pass'] ) ) ) );
 						  
 						}
 					  }
@@ -501,6 +515,18 @@ class Wpdb_Admin {
 								set_time_limit( 0 ); // phpcs:ignore -- needed for long running process
 								ignore_user_abort(true);
 								if ('' !== trim($database_name) && '' !== trim($database_user) && '' !== trim($database_host)) {
+									// Ensure we use WP's global DB connection.
+									global $wpdb;
+									if ( ! isset( $wpdb ) || ! is_object( $wpdb ) ) {
+										$wpdb = isset( $GLOBALS['wpdb'] ) ? $GLOBALS['wpdb'] : null;
+									}
+									if ( ! is_object( $wpdb ) ) {
+										wp_die(
+											esc_html__( 'Database connection is not available. Please reload the page and try again.', 'wpdbbkp' ),
+											esc_html__( 'Database Error', 'wpdbbkp' )
+										);
+									}
+
 									$wpdb->db_connect();
 									$wpdb->select($database_name);
 							
@@ -512,17 +538,17 @@ class Wpdb_Admin {
 							
 									if (!$db_exists) {
 										//phpcs:ignore -- Create DB if it doesn't exist
-										$wpdb->query($wpdb->prepare("CREATE DATABASE IF NOT EXISTS `%s`", $database_name));
+										$wpdb->query( 'CREATE DATABASE IF NOT EXISTS `' . esc_sql( $database_name ) . '`' );
 										$wpdb->select($database_name);
 									}
 									//phpcs:ignore -- Show tables from database
-									$tables = $wpdb->get_col($wpdb->prepare("SHOW TABLES FROM `%s`", $database_name));
+									$tables = $wpdb->get_col( 'SHOW TABLES FROM `' . esc_sql( $database_name ) . '`' );
 				
 							  
 								if (!empty($tables)) {
 										foreach ($tables as $table_name) {
 												//phpcs:ignore -- delete tables before restore
-												$wpdb->query($wpdb->prepare("DROP TABLE IF EXISTS `%s`", $table_name));
+												$wpdb->query( 'DROP TABLE IF EXISTS `' . esc_sql( $table_name ) . '`' );
 										}
 								}
 							
@@ -647,6 +673,10 @@ class Wpdb_Admin {
 		$incremental_backup =  get_option( 'wp_db_incremental_backup' ,false);  ?>
 		<div class="bootstrap-wrapper">
 		<?php
+		if ( $this->wpdbbkp_bfcm_banner_is_visible() ) {
+			$wpdbbkp_bfcm_end = $this->wpdbbkp_bfcm_banner_end_timestamp();
+			include WPDB_PATH . 'includes/admin/bfcm-banner.php';
+		}
 		$wp_db_local_backup_path = get_option( 'wp_db_local_backup_path' );
 		if ( false === empty( $wp_db_local_backup_path ) && false === file_exists( $wp_db_local_backup_path ) ) {
 			echo '<div class="alert alert-warning alert-dismissible fade in" role="alert">
@@ -797,7 +827,8 @@ class Wpdb_Admin {
 							'Drive'      => 'glyphicon glyphicon-hdd',
 							'DropBox'    => 'glyphicon glyphicon-inbox',
 							'Backblaze'  => 'glyphicon glyphicon-cloud-upload',
-							'CloudDrive'  => 'glyphicon glyphicon-cloud-upload'
+							'CloudDrive'  => 'glyphicon glyphicon-cloud-upload',
+							'GenericS3'  => 'glyphicon glyphicon-cloud-upload'
 						);
 						if(!empty($options) && is_array($options)){
 							foreach ( $options as $option ) {
@@ -805,11 +836,6 @@ class Wpdb_Admin {
 									continue;
 								}
 
-								if (!empty($option['destination'])) {
-									if (strpos($option['destination'], 'CloudDrive') !== false) {
-										continue;
-									}
-								}
 								$size = isset( $option['size'])? $option['size'] : 0;
 								$str_class = ( 0 === (int) $size  ) ? 'text-danger' : 'wpdb_download';
 								echo '<tr class="' . ( ( 0 === ( $count % 2 ) ) ? esc_attr( $str_class ) . ' alternate' : esc_attr( $str_class ) ) . '">';
@@ -822,7 +848,7 @@ class Wpdb_Admin {
 									echo '<td class="wpdb_log" align="center">';
 								if (!empty($option['log'])) {
 									if(isset($option['type']) && ($option['type'] == 'complete' || $option['type'] == 'database')){
-								echo '<a href="' . esc_url($option['log']) . '" target="_blank" class="label label-warning" title="There might be partial backup. Please check Log File for verify backup.">';
+								echo '<a href="' . esc_url( admin_url('?wpdbbkp_log='.basename($option['log'])) ) . '" target="_blank" class="label label-warning" title="There might be partial backup. Please check Log File for verify backup.">';
 								echo  '<span class="glyphicon glyphicon-list-alt"></span>';
 								echo '</a>';
 									}else{
@@ -834,15 +860,19 @@ class Wpdb_Admin {
 								echo '<td>';
 								if ( ! empty( $option['destination'] ) ) {
 									$destination = ( explode( ',', $option['destination'] ) );
-									if(!empty($destination) && is_array($destination)){
+									if ( ! empty( $destination ) && is_array( $destination ) ) {
 										foreach ( $destination as $dest ) {
 											$key = trim( $dest );
-											if ( ! empty( $dest ) && array_key_exists( $key, $destination_icon ) ) {
-												echo '<span class="' . esc_attr( $destination_icon[ $key ] ) . '" title="' . esc_attr( $dest ) . '"></span> ';
+											if ( empty( $key ) ) {
+												continue;
 											}
+											// Icon
+											if ( array_key_exists( $key, $destination_icon ) ) {
+												echo '<span class="' . esc_attr( $destination_icon[ $key ] ) . '" title="' . esc_attr( $key ) . '"></span> ';
+											}
+											// Do not add any text label; icon-only for all destinations
 										}
 									}
-									
 								}
 								echo '</td>';
 								if(isset($option['type']) && !empty($option['type'])){
@@ -1077,7 +1107,7 @@ if ( true === isset( $_POST['wpdb_cd_s3'] ) && 'Y' === $_POST['wpdb_cd_s3'] ) {
 	}
 
 	if ( true === isset( $_POST['wpdb_clouddrive_token'] ) ) {
-		update_option( 'wpdb_clouddrive_token', wp_db_filter_data( sanitize_text_field( wp_unslash( $_POST['wpdb_clouddrive_token'] ) ) ), false );
+		update_option( 'wpdb_clouddrive_token', wpdbbkp_filter_data( sanitize_text_field( wp_unslash( $_POST['wpdb_clouddrive_token'] ) ) ), false );
 	}
 	
 	// Put a "settings updated" message on the screen.
@@ -1165,7 +1195,7 @@ text-align: center;">
 		$wpdbbkp_export_notify = get_option('wpdbbkp_export_notify',false);
 		if($wpdbbkp_export_notify==false){
 		?>
-			<a href="#" id="wpdbbkp-create-full-export" class="btn btn-primary"> <span class="glyphicon glyphicon-plus-sign"></span> <?=esc_html__('Start Export', 'wpdbbkp')?></a>
+			<a href="#" id="wpdbbkp-create-full-export" class="btn btn-primary"> <span class="glyphicon glyphicon-plus-sign"></span> <?php echo esc_html__('Start Export', 'wpdbbkp');?></a>
 		<?php }?>
 		<div id="wpdb-export-process" style="display:none">
 			<div class="text-center"><img width="50" height="50" src="<?php echo esc_url(WPDB_PLUGIN_URL . "/assets/images/icon_loading.gif"); /* phpcs:ignore PluginCheck.CodeAnalysis.ImageFunctions.NonEnqueuedImage */ ?>">
@@ -1216,9 +1246,9 @@ text-align: center;">
 	<div style="border: 5px dotted #5cb85c;margin: 0 auto;padding: 20px;border-radius: 10px;
 text-align: center;">
 		<input type="file"  accept=".zip,.rar,.7zip" id="wpdbbkp-upload-import" style="display:none"y/>
-		<a href="#" id="wpdbbkp-create-full-import" class="btn btn-success"> <span class="glyphicon glyphicon-plus-sign"></span> <?=esc_html__('Select File to Import', 'wpdbbkp')?></a>
-		<a href="#" id="wpdbbkp-start-full-import" class="btn btn-success" style="display:none"> <span class="glyphicon glyphicon-plus-sign"></span> <?=esc_html__('Start Import', 'wpdbbkp')?></a>
-		<a href="#" id="wpdbbkp-stop-full-import" class="btn btn-danger wpdbbkp-cancel-btn" style="display:none;margin-bottom: 20px;margin-left: 10px;" > <span class="glyphicon glyphicon-ban"></span><?= esc_html__('Stop Backup Process', 'wpdbbkp')?></a>
+		<a href="#" id="wpdbbkp-create-full-import" class="btn btn-success"> <span class="glyphicon glyphicon-plus-sign"></span> <?php echo esc_html__('Select File to Import', 'wpdbbkp');?></a>
+		<a href="#" id="wpdbbkp-start-full-import" class="btn btn-success" style="display:none"> <span class="glyphicon glyphicon-plus-sign"></span> <?php echo esc_html__('Start Import', 'wpdbbkp');?></a>
+		<a href="#" id="wpdbbkp-stop-full-import" class="btn btn-danger wpdbbkp-cancel-btn" style="display:none;margin-bottom: 20px;margin-left: 10px;" > <span class="glyphicon glyphicon-ban"></span><?php  echo esc_html__('Stop Backup Process', 'wpdbbkp');?></a>
 		<p style="font-weight: bold;font-size: 14px;margin-top: 5px;color:#5cb85c" id="imported-file-name"></p>
 
 		<div id="wpdb-import-process" style="display:none">
@@ -1446,7 +1476,7 @@ text-align: center;">
 			
                 <h2>Trusted by more that 30000+ Users!</h2>
                 <p>More than 30k Websites, Blogs & E-Commerce website are powered by our Backup for WP making it the #1 Rated Backup for WP plugin in WordPress Community.</p>
-                <a href="https://wordpress.org/support/plugin/wp-database-backup/reviews/?filter=5" target="_blank">Read The Reviews</a>
+                <a href="https://wordpress.org/support/plugin/wp-database-backup/reviews" target="_blank">Read The Reviews</a>
             </div>
         </div><!--/ .Backup for WP-upg -->
         <div class="ampfaq">
@@ -2206,7 +2236,7 @@ text-align: center;">
 	*/
 	public function wp_db_backup_premium_interface_render()
 	{
-		wp_redirect("https://backupforwp.com/pricing/#price");
+		wp_safe_redirect("https://backupforwp.com/pricing/#price");
 		exit;
 	}
 
@@ -2623,11 +2653,10 @@ text-align: center;">
 		// The file we're saving too.
 		$cmd .= ' -r ' . escapeshellarg( $sql_filename );
 
-		$wp_db_exclude_table = array();
 		$wp_db_exclude_table = get_option( 'wp_db_exclude_table' );
-		if ( ! empty( $wp_db_exclude_table ) ) {
-			foreach ( $wp_db_exclude_table as $wp_db_exclude_table ) {
-				$cmd .= ' --ignore-table=' . DB_NAME . '.' . $wp_db_exclude_table;
+		if ( ! empty( $wp_db_exclude_table ) && is_array( $wp_db_exclude_table ) ) {
+			foreach ( $this->filter_valid_exclude_tables( $wp_db_exclude_table ) as $exclude_table ) {
+				$cmd .= ' --ignore-table=' . escapeshellarg( DB_NAME . '.' . $exclude_table );
 			}
 		}
 
@@ -2756,18 +2785,9 @@ text-align: center;">
 			$wp_filesystem->put_contents( $path_info['basedir'] . '/' . WPDB_BACKUPS_DIR . '/log/index.php', $file_contents, FS_CHMOD_FILE );
 		
 
-		// Added htaccess file 08-05-2015 for prevent directory listing.
-		// Fixed Vulnerability 22-06-2016 for prevent direct download.
-		
-				$htaccess_content = '# Disable public access to this folder
-<IfModule mod_authz_core.c>
-    Require all denied
-</IfModule>
-
-<IfModule !mod_authz_core.c>
-    Deny from all
-</IfModule>';
-				$wp_filesystem->put_contents( $path_info['basedir'] . '/db-backup/.htaccess', $htaccess_content, FS_CHMOD_FILE );
+		// Deny direct access in this same folder. 08-05-2015, 22-06-2016.
+		wpdbbkp_deny_public_backup_access( $path_info['basedir'] . '/' . WPDB_BACKUPS_DIR );
+		wpdbbkp_deny_public_backup_access( $path_info['basedir'] . '/' . WPDB_BACKUPS_DIR . '/log' );
 			
 		// Begin : Generate SQL DUMP and save to file database.sql.
 		$wp_site_name = preg_replace('/[^\p{L}\p{M}]+/u', '_', get_bloginfo('name'));
@@ -2916,20 +2936,8 @@ text-align: center;">
 	 * Config Path.
 	 */
 	public function wp_db_backup_wp_config_path() {
-		$base = dirname( __FILE__ );
-		$path = false;
-		if ( file_exists( dirname( dirname( $base ) ) . '/wp-config.php' ) ) {
-			$path = dirname( dirname( $base ) );
-		} else {
-			if ( file_exists( dirname( dirname( dirname( $base ) ) ) . '/wp-config.php' ) ) {
-				$path = dirname( dirname( dirname( $base ) ) );
-			} else {
-				$path = false;
-			}
-		}
-		if ( false !== $path ) {
-			$path = str_replace( '\\', '/', $path );
-		}
+		$path = str_replace('\\', '/', ABSPATH);
+
 		return $path;
 	}
 
@@ -2975,10 +2983,10 @@ text-align: center;">
 		$destination               = ( 1 === (int) $wp_db_remove_local_backup ) ? '' : 'Local, ';
 
 		$args = array( $details['filename'], $details['dir'], $log_message, $details['size'], $destination );
-		
-		do_action_ref_array( 'wp_db_backup_completed', array( &$args ) );
-		
-		$options[]                 = array(
+
+		// Save backup record before destination hooks so log/destination updates can find it.
+		// Local file may still be removed later when "Remove local backup" is enabled.
+		$options[] = array(
 			'date'           => time(),
 			'filename'       => $details['filename'],
 			'url'            => $details['url'],
@@ -2987,17 +2995,21 @@ text-align: center;">
 			'search_replace' => $is_search_replace_flag,
 			'sqlfile'        => $details['sqlfile'],
 			'size'           => $details['size'],
-			'type'			 =>'database',
-			'destination'    => $args[4]
+			'type'           => 'database',
+			'destination'    => $destination,
 		);
-		if ( 1 !== (int) $wp_db_remove_local_backup ) {
-			$options = wpdbbkp_filter_unique_filenames( $options );
-			update_option( 'wp_db_backup_backups', $options , false);
-		}
+		$options = wpdbbkp_filter_unique_filenames( $options );
+		update_option( 'wp_db_backup_backups', $options, false );
+
+		do_action_ref_array( 'wpdbbkp_db_backup_completed', array( &$args ) );
+
 		if(isset($details['log_dir']) && !empty($details['log_dir']))
 		{
-			if ($wp_filesystem->is_writable($details['log_dir']) || file_exists($details['log_dir'])) {
-				$wp_filesystem->put_contents( $details['log_dir'], str_replace(array("<br>","<b>","</b>"), array("\n","",""), $args[2]), FS_CHMOD_FILE );
+			$log_file_path = $details['log_dir'];
+            $log_dir = dirname($log_file_path);
+
+			if ( $wp_filesystem->is_writable( $log_dir ) ) {
+				$wp_filesystem->put_contents( $log_file_path, str_replace(array("<br>","<b>","</b>"), array("\n","",""), $args[2]), FS_CHMOD_FILE );
 			}
 		}
 	}
@@ -3097,6 +3109,38 @@ text-align: center;">
 	}
 
 	/**
+	 * Restrict exclude-table names to tables that exist in the database.
+	 *
+	 * @param array|string $exclude_tables Tables requested for exclusion.
+	 *
+	 * @return array
+	 */
+	public function filter_valid_exclude_tables( $exclude_tables ) {
+		global $wpdb;
+
+		if ( ! is_array( $exclude_tables ) ) {
+			return array();
+		}
+
+		$valid_tables = $wpdb->get_col( 'SHOW TABLES' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+
+		if ( empty( $valid_tables ) ) {
+			return array();
+		}
+
+		$valid_tables = array_flip( $valid_tables );
+		$filtered     = array();
+
+		foreach ( $exclude_tables as $exclude_table ) {
+			if ( is_string( $exclude_table ) && isset( $valid_tables[ $exclude_table ] ) ) {
+				$filtered[] = $exclude_table;
+			}
+		}
+
+		return array_values( array_unique( $filtered ) );
+	}
+
+	/**
 	 * Recursive sanitation for an array
 	 *
 	 * @param array $array - Array data to sanitize.
@@ -3185,6 +3229,21 @@ text-align: center;">
 			wp_register_script('wpdbbkp-admin-export', WPDB_PLUGIN_URL . '/assets/js/wpdbbkp-admin-cron-export.js', array(), WPDB_VERSION , true );  
 	        wp_enqueue_script('wpdbbkp-admin-export');
 	        // Custom Js ends
+
+			if ( $this->wpdbbkp_bfcm_banner_is_visible() ) {
+				wp_register_script( 'wpdbbkp-bfcm-banner', WPDB_PLUGIN_URL . '/assets/js/wpdbbkp-bfcm-banner.js', array( 'jquery' ), WPDB_VERSION, true );
+				wp_localize_script(
+					'wpdbbkp-bfcm-banner',
+					'wpdbbkpBfcm',
+					array(
+						'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+						'nonce'   => wp_create_nonce( 'wpdbbkp_bfcm_dismiss_banner' ),
+						'end'     => $this->wpdbbkp_bfcm_banner_end_timestamp(),
+						'code'    => 'BFCM2026',
+					)
+				);
+				wp_enqueue_script( 'wpdbbkp-bfcm-banner' );
+			}
 		}
 	}
 
@@ -3354,13 +3413,16 @@ text-align: center;">
 
 		private function write_log($logFile, $logMessage) {
 	        // Actually write the log file
+			if ( empty( $logMessage ) || empty( $logFile ) ) {
+			return false;
+		   }
 			global $wp_filesystem;
 			if(!function_exists('WP_Filesystem')){
 				require_once ( ABSPATH . '/wp-admin/includes/file.php' );
 			}
 			WP_Filesystem();
-
-	        if ($wp_filesystem && $wp_filesystem->is_writable($logFile) || !$wp_filesystem->exists($logFile)) {
+			$logDir = dirname( $logFile );
+	        if ($wp_filesystem && $wp_filesystem->is_writable($logDir)) {
 				$wp_filesystem->put_contents( $logFile, $logMessage, FS_CHMOD_FILE );
 	            return true;
 	        }
@@ -3661,6 +3723,54 @@ text-align: center;">
 			return false;
 		}
 
+		/**
+		 * Unix timestamp for the end of the BFCM offer, in the site timezone.
+		 *
+		 * @return int
+		 */
+		public function wpdbbkp_bfcm_banner_end_timestamp() {
+			$end = new DateTimeImmutable( '2026-12-31 23:59:59', wp_timezone() );
+			return $end->getTimestamp();
+		}
+
+		/**
+		 * Whether the BFCM banner should render for the current user.
+		 *
+		 * @return bool
+		 */
+		public function wpdbbkp_bfcm_banner_is_visible() {
+			if ( ! current_user_can( 'manage_options' ) ) {
+				return false;
+			}
+
+			if ( time() > $this->wpdbbkp_bfcm_banner_end_timestamp() ) {
+				return false;
+			}
+
+			$dismissed_until = (int) get_user_meta( get_current_user_id(), 'wpdbbkp_bfcm_dismissed_until', true );
+			if ( $dismissed_until > time() ) {
+				return false;
+			}
+
+			return true;
+		}
+
+		/**
+		 * Hide the BFCM banner for 7 days for the current user.
+		 */
+		public function wpdbbkp_bfcm_dismiss_banner() {
+			if ( ! current_user_can( 'manage_options' ) ) {
+				wp_die( esc_html__( 'Permission denied', 'wpdbbkp' ), '', array( 'response' => 403 ) );
+			}
+
+			if ( ! isset( $_POST['nonce'] ) || ! wp_verify_nonce( wp_unslash( $_POST['nonce'] ), 'wpdbbkp_bfcm_dismiss_banner' ) ) { //phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- using as nonce
+				wp_die( esc_html__( 'Invalid nonce', 'wpdbbkp' ), '', array( 'response' => 403 ) );
+			}
+
+			update_user_meta( get_current_user_id(), 'wpdbbkp_bfcm_dismissed_until', time() + ( 7 * DAY_IN_SECONDS ) );
+			wp_die();
+		}
+
 		public function wpdbbkp_cloudbackup_notice(){
 			$user_id = get_current_user_id();
 			$wpdbbkp_cloudbackup_notice = get_option( 'wpdb_clouddrive_token', false );
@@ -3722,6 +3832,27 @@ text-align: center;">
 				$path_info = wp_upload_dir();
 				$backup_dir = $path_info['basedir'] . '/' . WPDB_BACKUPS_DIR . '/';
 				$file_name  = basename( sanitize_text_field( wp_unslash( $_GET['wpdbbkp_download'] ) ) ); //phpcs:ignore WordPress.Security.NonceVerification.Recommended -- no form submission
+				$file_path  = trailingslashit( $backup_dir ) . $file_name;
+
+		
+				// Check if file exists
+				if ( file_exists( $file_path ) ) {
+					// Serve the file
+					header( 'Content-Description: File Transfer' );
+					header( 'Content-Type: application/octet-stream' );
+					header( 'Content-Disposition: attachment; filename="' . $file_name . '"' );
+					header( 'Content-Length: ' . filesize( $file_path ) );
+					readfile( $file_path ); //phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- readfile is used to read the file with buffer
+					exit;
+				} else {
+					wp_die( esc_html__( 'Backup file not found.', 'wpdbbkp' ) );
+				}
+			}
+				// Check for a specific query parameter, e.g., ?download_backup=filename.zip
+			if ( isset( $_GET['wpdbbkp_log'] ) && ! empty( $_GET['wpdbbkp_log'] ) ) { //phpcs:ignore WordPress.Security.NonceVerification.Recommended -- no form submission
+				$path_info = wp_upload_dir();
+				$backup_dir = $path_info['basedir'] . '/' . WPDB_BACKUPS_DIR . '/log/';
+				$file_name  = basename( sanitize_text_field( wp_unslash( $_GET['wpdbbkp_log'] ) ) ); //phpcs:ignore WordPress.Security.NonceVerification.Recommended -- no form submission
 				$file_path  = trailingslashit( $backup_dir ) . $file_name;
 
 		

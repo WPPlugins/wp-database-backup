@@ -1,3 +1,61 @@
+= 7.16 =
+* 24-11-2026
+* New: BFCM 2026 promo banner
+* Improvement: Feedback form improvements
+
+= 7.15 =
+* 16-11-2026
+* Fix: Direct access to the backup folder is denied on Apache and IIS.
+* Fix: The FTP debug log is no longer written into backup folder.
+
+= 7.14 =
+* 10-11-2026
+* Improvement: Improved FTP uploads and local backup cleanup #149
+* Improvement: PCP improvements #152
+
+= 7.13 =
+* 24-08-2026
+* Fix: Authenticated arbitrary file upload disclosed by Wordfence
+* Test: Test with WordPress 7.1 and update readme.txt
+
+= 7.12 =
+* 16-06-2026
+* Fix: Authenticated (Administrator+) OS Command Injection via 'wp_db_exclude_table' Parameter disclosed by Irwan Kusuma ( Wordfence )
+
+= 7.11 =
+* 19-05-2026
+* Improvement: Improved code according to latest PCP guildelines #144
+* Test: Tested for Wordpress 7.0 #143
+
+= 7.10 =
+* 17-03-2026
+* Fix: Backup list shows wrong or duplicated destinations #138
+* Fix: Fatal error - Call to a member function db_connect() on null on restoring backup #140
+* Improvement: Improvement in tabs #139
+
+= 7.9 =
+* 22-01-2026
+* Fix: Conflict issue with PHP 5.6 version. #129
+* Fix: 0 bytes showing in the website list #122
+* Test: Proper Testing of cloud backup #119
+
+= 7.8 =
+* 15-12-2025
+* New: Support for Generic S3 API connections #48
+* Improvement: Make includes absolute/relative #111
+* Improvement: Performance improvements #131
+* Fix: Setting 'Local Backup Path' has no effect #132
+* Improvement: Tested upto Wordpress 6.9
+
+= 7.7 =
+* 24-07-2025
+* Fix: Receiving Backup Completion Emails Despite Email Notifications Not Being Configured #118
+* Fix: Notification e-mails - URL of website is not clickable #124
+* Fix: Notification e-mails - Website information is formatted with escaped HTML tags #125
+* Fix: Log files are not created #128
+* Improvement: Performance improvements #131
+* Compatibility: PHP warning in PHP 8+ #130
+
 = 7.6 =
 * 09-05-2025
 * Test: Tested upto WP 6.8

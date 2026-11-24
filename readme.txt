@@ -3,10 +3,10 @@ Contributors: databasebackup
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Tags: Database backup, backup, cloud backup, files backup, wordpress backup.
-Requires at least: 3.1+
-Tested up to: 6.8
+Requires at least: 6.5
+Tested up to: 7.1
 Requires PHP: 5.6.20
-Stable tag: 7.6
+Stable tag: 7.16
 
 Create & Restore Database Backup easily on single click. Manual or automated backups (backup to Dropbox, Google drive, Amazon s3,FTP,Email).
 
@@ -71,12 +71,70 @@ Bug reports for WP Database Backup  are [welcomed on GitHub](https://github.com/
 
 == Screenshots ==
 
-1. screenshot-1.png
-2. screenshot-2.png
-3. screenshot-3.png
-4. screenshot-4.png
+1. Database and full backup history with options to download, restore, or remove backups.
+2. Auto scheduler settings with options to enable automatic backups and set database or full backup frequency.
+3. Configure options for FTP, local backup, and email, with Google Drive, Amazon S3, and Dropbox.
+4. Backup for WP plugin settings screen showing backup and log configuration options.
 
 == Changelog ==
+= 7.16 =
+* 24-11-2026
+* New: BFCM 2026 promo banner
+* Improvement: Feedback form improvements
+
+= 7.15 =
+* 12-11-2026
+* Fix: Direct access to the backup folder is denied on Apache and IIS.
+* Fix: The FTP debug log is no longer written into backup folder.
+
+= 7.14 =
+* 10-11-2026
+* Improvement: Improved FTP uploads and local backup cleanup #149
+* Improvement: PCP improvements #152
+
+= 7.13 =
+* 24-08-2026
+* Fix: Authenticated arbitrary file upload disclosed by Wordfence
+* Test: Test with WordPress 7.1 and update readme.txt
+
+= 7.12 =
+* 16-06-2026
+* Fix: Authenticated (Administrator+) OS Command Injection via 'wp_db_exclude_table' Parameter disclosed by Irwan Kusuma ( Wordfence )
+
+= 7.11 =
+* 19-05-2026
+* Improvement: Improved code according to latest PCP guildelines #144
+* Test: Tested for Wordpress 7.0 #143
+
+= 7.10 =
+* 17-03-2026
+* Fix: Backup list shows wrong or duplicated destinations #138
+* Fix: Fatal error - Call to a member function db_connect() on null on restoring backup #140
+* Improvement: Improvement in tabs #139
+
+= 7.9 =
+* 22-01-2026
+* Fix: Conflict issue with PHP 5.6 version. #129
+* Fix: 0 bytes showing in the website list #122
+* Test: Proper Testing of cloud backup #119
+
+= 7.8 =
+* 15-12-2025
+* New: Support for Generic S3 API connections #48
+* Improvement: Make includes absolute/relative #111
+* Improvement: Performance improvements #131
+* Fix: Setting 'Local Backup Path' has no effect #132
+* Test: Tested upto Wordpress 6.9
+
+= 7.7 =
+* 24-07-2025
+* Fix: Receiving Backup Completion Emails Despite Email Notifications Not Being Configured #118
+* Fix: Notification e-mails - URL of website is not clickable #124
+* Fix: Notification e-mails - Website information is formatted with escaped HTML tags #125
+* Fix: Log files are not created #128
+* Improvement: Performance improvements #131
+* Compatibility: PHP warning in PHP 8+ #130
+
 = 7.6 =
 * 09-05-2025
 * Test: Tested upto WP 6.8
@@ -159,38 +217,6 @@ Bug reports for WP Database Backup  are [welcomed on GitHub](https://github.com/
 * Fixed: Auto Backup is not working for DropBox #58
 * Fixed: Plugin is not being deactivated in multisite #74
 * Improvement: readme txt improvements #22 #28
-
-= 6.6 =
-* 22-09-2023
-* Added: Support for background backup for plain permalink structure #67
-* Improvement: DB backup leads to fatal error for large tables #68
-* Added: Button to stop the background backups process. #62
-* Fixed: Error in php log and console #66
-* Compatibility: Tested with WordPress 6.3 #61
-
-= 6.5.1 =
-* 04-08-2023
-* Fixed: Warnings is showing on wp database-backup. #59
-
-= 6.5 =
-* 26-07-2023
-* Fixed: Dropbox says "Not Configured" but its connected and authenticated. #51
-* Added: Data anonymous on the clone website for the GDPR integration. #20
-
-= 6.4 =
-* 03-07-2023
-* Fixed: The backup progress bar gets stuck while creating the backup #53
-* Fixed: A Fatal error appears after clicking on "Create New Database backup" #52
-
-= 6.3 =
-* 06-06-2023
-* Added: Added a option for scheduling the Complete Backup. #29
-* Fixed: Issue related to timezone #47
-* Fixed: Compatible with PHP Compatibility Checker plugin #45
-* Fixed: After deleting list backup files, notice keeps showing even after reloading the page #38
-* Fixed: Google Drive backup is not being configured, and there are also multiple issues. #44
-* Improvement: FullBack process will work in background and will show current progess. #46
-* Improvement: UI/UX Improvement for notifications. #46
 
 Full changelog available [ at changelog.txt](https://plugins.svn.wordpress.org/wp-database-backup/trunk/changelog.txt)
 
